@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>財智大富翁：人生模擬器</title>
+    <style>
+        * { box-sizing: border-box; } 
+        
+        :root {
+            --bg: #e6f2e6;
+            --board-border: #2c3e50;
+            --space-bg: #ffffff;
+            --text-main: #333;
+            --primary: #2980b9;
+            --danger: #c0392b;
+            --success: #27ae60;
+            --warning: #f39c12;
+            --purple: #8e44ad;
+        }
+        
+        /* [Fix 2] Added safe-area-insets for iPhone notches and prevented default body scrolling */
+        body { 
+            font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; 
+            background-color: #2c3e50; color: var(--text-main); margin: 0; 
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); 
+            display: flex; justify-content: center; align-items: center; 
+            min-height: 100vh; min-height: -webkit-fill-available; overflow: hidden; 
+        }
+        
+        /* [Fix 3] Fallback for aspect-ratio on older iOS/Windows browsers */
+        .board { 
+            display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); 
+            gap: 2px; background-color: var(--board-border); border: 4px solid var(--board-border); 
+            border-radius: 10px; width: 100%; max-width: 80vh; aspect-ratio: 1/1; 
+            position: relative; box-shadow: 0 15px 30px rgba(0,0,0,0.5); margin: 0 auto; 
+        }
+        
+        /* [Fix 4] Smooth scrolling for iOS inner containers */
+        .center-hud { 
+            grid-area: 2 / 2 / 5 / 5; background-color: var(--bg); display: flex; 
+            flex-direction: column; justify-content: flex-start; align-items: center; 
+            padding: 10px; text-align: center; position: relative; 
+            overflow-y: auto; -webkit-overflow-scrolling: touch; 
+        }
+        
+        .space { background-color: var(--space-bg); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 4px; text-align: center; font-size: 0.85em; position: relative; overflow: hidden; }
+        .space-header { width: 100%; padding: 2px 0; font-weight: bold; font-size: 0.8em; color: white; border-bottom: 2px solid rgba(0,0,0,0.1); }
+        .space-icon { font-size: 1.6em; margin: auto 0; }
+        .space-name { font-weight: bold; margin-bottom: 2px; font-size: 0.75em; display: none; }
+
+        #player-token { position: absolute; width: 26px; height: 26px; background-color: #e74c3c; border: 2px solid white; border-radius: 50%; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 50; transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1); display: flex; justify-content: center; align-items: center; font-size: 12px; font-weight: bold; color: white; pointer-events: none; }
+        #player-token::after { content: "♟️"; }
+
+        .stats-panel { width: 100%; background: white; border-radius: 8px; padding: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+        .stat-item { flex: 1; min-width: 45%; text-align: left; background: #f8f9fa; padding: 6px; border-radius: 5px; border-left: 4px solid var(--primary); }
+        .stat-item.full-width { min-width: 100%; border-left-color: var(--purple); background: #f4e8f8; }
+        .stat-item span { display: block; font-size: 0.7em; color: #7f8c8d; font-weight: bold; text-transform: uppercase; }
+        .stat-item strong { font-size: 0.95em; color: var(--text-main); }
+        .text-red { color: var(--danger) !important; } .text-green { color: var(--success) !important; }
+
+        .action-area { margin-top: auto; padding-bottom: 5px; width: 100%; }
+        .dice-container { font-size: 2.5em; margin-bottom: 5px; display: inline-block; animation: none; }
+        .dice-container.rolling { animation: shake 0.4s infinite; }
+        
+        /* [Fix 5] Removed tap highlight delay on mobile devices */
+        button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+        .btn-roll { width: 90%; background: var(--primary); color: white; border: none; padding: 10px 15px; font-size: 1.1em; font-weight: bold; border-radius: 30px; cursor: pointer; box-shadow: 0 4px 10px rgba(41, 128, 185, 0.4); transition: 0.2s; }
+        .btn-roll:hover:not(:disabled) { background: #3498db; transform: translateY(-2px); }
+        .btn-roll:disabled { background: #bdc3c7; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; justify-content: center; align-items: center; padding: 10px; backdrop-filter: blur(5px); }
+        .modal-content { background: white; padding: 20px; border-radius: 15px; max-width: 500px; width: 100%; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.3); animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); max-height: 85vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        .modal-title { font-size: 1.4em; margin-top: 0; color: var(--primary); }
+        .modal-body { font-size: 0.95em; line-height: 1.5; margin-bottom: 20px; color: #555; text-align: left; }
+        
+        .choice-btn { display: block; width: 100%; padding: 12px; margin-bottom: 8px; border: 2px solid #e0e0e0; border-radius: 8px; background: #f8f9fa; font-size: 0.95em; font-weight: bold; cursor: pointer; transition: 0.2s; text-align: left; }
+        .choice-btn:hover:not(:disabled) { border-color: var(--primary); background: #e8f4f8; }
+        .choice-btn.danger { border-color: var(--danger); color: var(--danger); background: #fdf0f0; text-align: center; }
+        .choice-btn.gacha { background: linear-gradient(45deg, var(--purple), #e74c3c); color: white; border: none; text-align: center; font-size: 1.1em; animation: pulse 2s infinite; }
+        
+        .budget-input-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        
+        /* [Fix 6] Enforced 16px minimum font size on inputs to stop iOS Safari from zooming in */
+        .budget-input { width: 100px; padding: 8px; border: 1px solid #ccc; border-radius: 5px; font-weight: bold; text-align: right; font-size: 16px; }
+        
+        @keyframes shake { 0% { transform: rotate(0deg); } 25% { transform: rotate(15deg); } 50% { transform: rotate(0deg); } 75% { transform: rotate(-15deg); } 100% { transform: rotate(0deg); } }
+        @keyframes popIn { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(142, 68, 173, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(142, 68, 173, 0); } 100% { box-shadow: 0 0 0 0 rgba(142, 68, 173, 0); } }
+
+        .screen-flash { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(231, 76, 60, 0.5); z-index: 999; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
+        .flash-active { opacity: 1; animation: flashRed 0.5s ease-out; }
+        @keyframes flashRed { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+        /* [Fix 7] Better responsive scaling for mobile screens (iPhone SE / smaller Androids) */
+        @media (max-width: 600px) {
+            body { padding: 5px; }
+            .board { max-width: 95vw; height: auto; border-width: 2px; }
+            .space-icon { font-size: 1.2em; }
+            .stat-item { min-width: 100%; }
+            .center-hud { padding: 5px; }
+            .center-hud h2 { font-size: 1.1em !important; }
+            .modal-content { padding: 15px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="screen-flash" id="damage-flash"></div>
+
+<div class="board" id="game-board">
+    <div id="player-token"></div>
+    
+    <div class="center-hud">
+        <h2 style="margin: 0; color: var(--primary); font-size: 1.4em;">💰 財智大富翁</h2>
+        <p style="margin: 2px 0 8px; color: #7f8c8d; font-size: 0.8em;">繞圈一次代表度過 <strong>1年</strong></p>
+        
+        <div class="stats-panel">
+            <div class="stat-item full-width"><span>💼 職業與月薪</span><strong id="hud-job">準備中...</strong></div>
+            <div class="stat-item"><span>👤 年齡</span><strong id="hud-age">22 歲</strong></div>
+            <div class="stat-item"><span>💵 銀行現金</span><strong id="hud-cash" class="text-green">$0</strong></div>
+            <div class="stat-item"><span>📈 投資本值</span><strong id="hud-invest">$0</strong></div>
+            <div class="stat-item"><span>📊 年現金流</span><strong id="hud-cashflow">$0</strong></div>
+        </div>
+
+        <div class="action-area">
+            <div class="dice-container" id="dice-display">🎲🎲</div>
+            <button class="btn-roll" id="btn-roll" onclick="rollDice()">擲骰子</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="modal">
+    <div class="modal-content">
+        <h2 class="modal-title" id="modal-title">標題</h2>
+        <div class="modal-body" id="modal-body">內容</div>
+        <div id="modal-options"></div>
+    </div>
+</div>
+
+<script>
+    const spaces = [
+        { id: 0, name: "發薪日 (起點)", icon: "💵", color: "#27ae60", area: "5 / 5" },
+        { id: 1, name: "消費誘惑", icon: "📱", color: "#e74c3c", area: "5 / 4" },
+        { id: 2, name: "命運", icon: "❓", color: "#f39c12", area: "5 / 3" },
+        { id: 3, name: "進修學院", icon: "📚", color: "#8e44ad", area: "5 / 2" },
+        { id: 4, name: "地產經紀", icon: "🏠", color: "#2980b9", area: "5 / 1" },
+        { id: 5, name: "機會", icon: "🎁", color: "#16a085", area: "4 / 1" },
+        { id: 6, name: "保險公司", icon: "🛡️", color: "#34495e", area: "3 / 1" },
+        { id: 7, name: "投資銀行", icon: "📈", color: "#d35400", area: "2 / 1" },
+        { id: 8, name: "突發危機", icon: "🚑", color: "#c0392b", area: "1 / 1" },
+        { id: 9, name: "婚姻登記", icon: "💍", color: "#e84393", area: "1 / 2" },
+        { id: 10, name: "命運", icon: "❓", color: "#f39c12", area: "1 / 3" },
+        { id: 11, name: "稅務局", icon: "🏛️", color: "#7f8c8d", area: "1 / 4" },
+        { id: 12, name: "投資銀行", icon: "📈", color: "#d35400", area: "1 / 5" },
+        { id: 13, name: "機會", icon: "🎁", color: "#16a085", area: "2 / 5" },
+        { id: 14, name: "消費誘惑", icon: "👜", color: "#e74c3c", area: "3 / 5" },
+        { id: 15, name: "兼職外快", icon: "💸", color: "#27ae60", area: "4 / 5" }
+    ];
+
+    const jobList = [
+        { title: "文員 (中學畢業)", salary: 15000 }, { title: "設計助理 (文憑)", salary: 20000 },
+        { title: "市場營銷主任 (學士)", salary: 25000 }, { title: "銀行 RM (學士)", salary: 30000 },
+        { title: "註冊護士 (專業資格)", salary: 35000 }, { title: "政府 EO (學士)", salary: 35000 },
+        { title: "iBank Analyst", salary: 70000 }
+    ];
+
+    const eventDecks = {
+        destiny: [
+            { t: "通脹加劇", d: "超市物價及車費又貴了！交通及飲食開支額外上升 5%。", effect: () => { player.transportCost *= 1.05; player.diningCost *= 1.05; updateHUD(); } },
+            { t: "親友借錢", d: "好朋友急需周轉，借出 $10,000。不知何時歸還...", effect: () => { deductCash(10000); } },
+            { t: "牙痛慘劇", d: "需要杜牙根及做牙套，花費 $15,000！", effect: () => { deductCash(15000); } },
+            { t: "公司裁員潮", d: "經濟不景，今年凍薪，且被扣減年終獎金 $8,000。", effect: () => { deductCash(8000); player.salary *= 0.98; } }
+        ],
+        chance: [
+            { t: "老闆賞識", d: "工作表現出色，獲得特別花紅 $20,000！", effect: () => { addCash(20000); } },
+            { t: "長輩紅包", d: "過年收到長輩資助 $5,000。", effect: () => { addCash(5000); } },
+            { t: "政府派糖", d: "政府推出紓困措施，派發消費券 $5,000。", effect: () => { addCash(5000); } },
+            { t: "抽中大抽獎", d: "商場抽獎中了大獎，折現獲得 $10,000！", effect: () => { addCash(10000); } }
+        ]
+    };
+
+    let player = {
+        pos: 0, age: 22,
+        jobTitle: "", initialSalary: 0, salary: 0, cash: 0,
+        capMulti: 2, raiseRate: 1.05, 
+        familyCost: 0, transportCost: 0, diningCost: 0, entertainmentCost: 0, 
+        housingMode: "stay", housingCost: 0, 
+        hasMarried: false, marital: "single", kidExp: 0, kids: 0, 
+        insured: false, 
+        investRate: 0, investPool: 0, investPercentage: 0 
+    };
+
+    function initBoard() {
+        const board = document.getElementById('game-board');
+        spaces.forEach(sp => {
+            let el = document.createElement('div');
+            el.className = 'space';
+            el.style.gridArea = sp.area;
+            el.innerHTML = `
+                <div class="space-header" style="background:${sp.color}">${sp.name}</div>
+                <div class="space-icon">${sp.icon}</div>
+                <div class="space-name" style="color:${sp.color}">${sp.name}</div>
+            `;
+            board.appendChild(el);
+        });
+        
+        document.getElementById('btn-roll').disabled = true;
+        
+        showModal("👋 歡迎來到現實社會", 
+            `你剛完成學業，現年 <strong>22歲</strong>，準備踏入社會。<br><br>
+            第一步，讓我們看看命運為你安排了什麼起跑線？`, 
+            [{ text: "🎲 抽取初始職業", action: drawJobAndStart }]
+        );
+        
+        // Ensure token position is calculated after layout is fully rendered
+        setTimeout(updateTokenPos, 200); 
+    }
+
+    function drawJobAndStart() {
+        let randomJob = jobList[Math.floor(Math.random() * jobList.length)];
+        player.jobTitle = randomJob.title;
+        player.initialSalary = randomJob.salary;
+        player.salary = randomJob.salary;
+        player.cash = randomJob.salary * 3; 
+
+        showModal("🎉 你的起跑線",
+            `你抽中的職業是：<br><strong style="color:var(--purple); font-size:1.5em; display:block; margin:10px 0;">💼 ${player.jobTitle}</strong>
+            起薪點：<strong class="text-green">${formatMoney(player.salary)}</strong> / 月<br>
+            初始儲蓄：<strong>${formatMoney(player.cash)}</strong><br><br>
+            在你正式擲骰子之前，請先為自己制定「每月生活預算」！`,
+            [{ text: "📝 制定我的預算", action: showBudgetModal }]
+        );
+    }
+
+    function showBudgetModal() {
+        let maxAvailable = player.salary - Math.min(player.salary * 0.05, 1500);
+        let html = `
+            <div style="background: #f8f9fa; padding: 15px; border-radius: 8px; border: 1px solid #ddd;">
+                <p style="margin-top:0; color:var(--primary); font-weight:bold;">實際可用月薪 (扣MPF後)：${formatMoney(maxAvailable)}</p>
+                <div class="budget-input-row">
+                    <label>🏠 家用：</label>
+                    <input type="number" id="inp-family" class="budget-input" value="3000" inputmode="numeric">
+                </div>
+                <div class="budget-input-row">
+                    <label>🚌 交通開支：</label>
+                    <input type="number" id="inp-transport" class="budget-input" value="1000" inputmode="numeric">
+                </div>
+                <div class="budget-input-row">
+                    <label>🍽️ 飲食開支：</label>
+                    <input type="number" id="inp-dining" class="budget-input" value="3000" inputmode="numeric">
+                </div>
+                <div class="budget-input-row">
+                    <label>🎬 娛樂開支：</label>
+                    <input type="number" id="inp-ent" class="budget-input" value="1500" inputmode="numeric">
+                </div>
+                <p id="budget-warning" style="color:var(--danger); display:none; font-weight:bold; margin-bottom:0;">⚠️ 預算總和超出可用月薪，請重新調整！</p>
+            </div>
+        `;
+
+        showModal("📝 制定起步預算", html, [{
+            text: "確認並開始人生！",
+            action: () => {
+                let f = parseInt(document.getElementById('inp-family').value) || 0;
+                let t = parseInt(document.getElementById('inp-transport').value) || 0;
+                let d = parseInt(document.getElementById('inp-dining').value) || 0;
+                let e = parseInt(document.getElementById('inp-ent').value) || 0;
+
+                if (f + t + d + e > maxAvailable) {
+                    document.getElementById('budget-warning').style.display = 'block';
+                    return; 
+                }
+
+                player.familyCost = f;
+                player.transportCost = t;
+                player.diningCost = d;
+                player.entertainmentCost = e;
+                
+                updateHUD();
+                closeModal();
+            }
+        }]);
+    }
+
+    function formatMoney(num) { return "HK$ " + Math.round(num).toLocaleString(); }
+    
+    function calculateHKTax(monthlySalary, isMarried, kids) {
+        let annual = monthlySalary * 12;
+        let allowance = 132000;
+        if (isMarried) allowance += 132000;
+        allowance += (kids * 130000);
+        let netChargeable = annual - allowance;
+        if (netChargeable <= 0) return 0;
+        let tax = 0; let bands = [50000, 50000, 50000, 50000]; let rates = [0.02, 0.06, 0.10, 0.14];
+        for (let i = 0; i < 4; i++) {
+            if (netChargeable > 0) { let step = Math.min(netChargeable, bands[i]); tax += step * rates[i]; netChargeable -= step; }
+        }
+        if (netChargeable > 0) tax += netChargeable * 0.17;
+        return Math.min(tax, annual * 0.15);
+    }
+
+    function getMonthlyCashflow() {
+        let isMarried = player.marital !== "single";
+        let mpf = Math.min(player.salary * 0.05, 1500);
+        let tax = calculateHKTax(player.salary, isMarried, player.kids) / 12;
+        let insuranceCost = player.insured ? 600 : 0;
+        
+        let totalExpenses = player.familyCost + player.transportCost + player.diningCost + player.entertainmentCost + player.housingCost + player.kidExp + insuranceCost + mpf + tax;
+        return player.salary - totalExpenses;
+    }
+
+    function updateHUD() {
+        document.getElementById('hud-job').innerText = player.jobTitle ? `${player.jobTitle} (${formatMoney(player.salary)})` : "準備中...";
+        document.getElementById('hud-age').innerText = player.age + " 歲";
+        
+        let cashEl = document.getElementById('hud-cash');
+        cashEl.innerText = formatMoney(player.cash);
+        cashEl.className = player.cash < 0 ? "text-red" : "text-green";
+        
+        document.getElementById('hud-invest').innerText = formatMoney(player.investPool);
+        
+        let flow = getMonthlyCashflow() * 12;
+        let flowEl = document.getElementById('hud-cashflow');
+        flowEl.innerText = (flow >= 0 ? "+" : "") + formatMoney(flow);
+        flowEl.className = flow < 0 ? "text-red" : "";
+    }
+
+    function addCash(amount) { player.cash += amount; updateHUD(); }
+    function deductCash(amount) { player.cash -= amount; updateHUD(); flashScreen(); }
+
+    function flashScreen() {
+        let flash = document.getElementById('damage-flash');
+        flash.classList.add('flash-active');
+        setTimeout(() => flash.classList.remove('flash-active'), 500);
+    }
+
+    function rollDice() {
+        document.getElementById('btn-roll').disabled = true;
+        let diceEl = document.getElementById('dice-display');
+        diceEl.classList.add('rolling');
+        
+        setTimeout(() => {
+            diceEl.classList.remove('rolling');
+            let d1 = Math.floor(Math.random() * 6) + 1;
+            let d2 = Math.floor(Math.random() * 6) + 1;
+            let steps = d1 + d2;
+            let diceIcons = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+            diceEl.innerText = diceIcons[d1] + diceIcons[d2];
+            
+            movePlayer(steps);
+        }, 600);
+    }
+
+    function updateTokenPos() {
+        let spacesElements = document.querySelectorAll('.space');
+        if (spacesElements.length === 0) return;
+        
+        let cell = spacesElements[player.pos];
+        let rect = cell.getBoundingClientRect();
+        let boardRect = document.getElementById('game-board').getBoundingClientRect();
+        
+        let token = document.getElementById('player-token');
+        token.style.left = (rect.left - boardRect.left + rect.width / 2 - 13) + 'px';
+        token.style.top = (rect.top - boardRect.top + rect.height / 2 - 13) + 'px';
+    }
+
+    function movePlayer(stepsLeft) {
+        if(stepsLeft <= 0) {
+            triggerSpaceEvent(player.pos);
+            return;
+        }
+        
+        player.pos++;
+        if(player.pos >= 16) {
+            player.pos = 0;
+            passGo(); 
+        }
+        
+        updateTokenPos();
+        setTimeout(() => movePlayer(stepsLeft - 1), 300); 
+    }
+
+    function passGo() {
+        player.age++;
+        
+        let annualFlow = getMonthlyCashflow() * 12;
+        let investAmount = 0;
+        
+        if (annualFlow > 0 && player.investPercentage > 0) {
+            investAmount = annualFlow * player.investPercentage;
+            player.investPool += investAmount;
+            player.cash += (annualFlow - investAmount);
+        } else {
+            player.cash += annualFlow; 
+        }
+
+        if (player.investPool > 0) {
+            player.investPool *= (1 + player.investRate);
+        }
+
+        if (player.cash < 0) {
+            player.cash *= 1.05; 
+        }
+
+        let initialSalaryCap = player.initialSalary * player.capMulti;
+        if (player.salary < initialSalaryCap) {
+            player.salary *= player.raiseRate;
+            if(player.salary > initialSalaryCap) {
+                player.salary = initialSalaryCap; 
+            }
+        }
+        
+        player.transportCost *= 1.03; 
+        player.diningCost *= 1.03;
+        player.entertainmentCost *= 1.03;
+        
+        if (player.housingMode === "rent") player.housingCost *= 1.03; 
+        if (player.kids > 0) player.kidExp *= 1.03;
+
+        updateHUD();
+        
+        if (player.age >= 60) {
+            setTimeout(endGame, 1000);
+        }
+    }
+
+    function triggerSpaceEvent(pos) {
+        let space = spaces[pos];
+        let title = space.icon + " " + space.name;
+        
+        switch(space.name) {
+            case "發薪日 (起點)":
+                showModal(title, "恭喜平安度過一年！薪金已入帳，各種開支及稅款已自動扣除。<br><br>請注意：你的交通、飲食及娛樂開支因為通脹稍微上漲了。", [{text: "繼續努力", action: closeModal}]);
+                break;
+                
+            case "消費誘惑":
+                showModal(title, "看到最新款的旗艦手機/名牌手袋，非常心動！", [
+                    {text: "💳 買！犒賞自己 (花費 $12,000)", action: () => { deductCash(12000); closeModal(); }},
+                    {text: "🧘‍♂️ 忍手！延遲享樂", action: closeModal }
+                ]);
+                break;
+                
+            case "命運":
+            case "機會":
+                let deck = space.name === "命運" ? eventDecks.destiny : eventDecks.chance;
+                let card = deck[Math.floor(Math.random() * deck.length)];
+                showModal(title, `<strong>${card.t}</strong><br><br>${card.d}`, [{text: "確認", action: () => { card.effect(); closeModal(); }}]);
+                break;
+                
+            case "進修學院":
+                if (player.capMulti > 2) {
+                    showModal(title, "你已經完成了高級進修，專心工作吧！", [{text: "離開", action: closeModal}]);
+                } else {
+                    showModal(title, "投資自己是最好的防守。報讀專業課程可將未來的加薪上限提升至<strong>起薪的 3 倍</strong>！", [
+                        {text: "📚 報讀碩士/專業資格 (花費 $80,000)", action: () => { 
+                            if(player.cash >= 80000) { deductCash(80000); player.capMulti = 3; player.raiseRate = 1.08; closeModal(); } 
+                            else { alert("現金不足！"); }
+                        }},
+                        {text: "保持現狀", action: closeModal }
+                    ]);
+                }
+                break;
+                
+            case "地產經紀":
+                if (player.housingMode === "buy") {
+                    showModal(title, "你已經是業主了，按揭利息鎖定，不懼怕租金通脹！", [{text: "得意地離開", action: closeModal}]);
+                } else {
+                    let buyText = player.cash >= 600000 ? "🏡 支付首期買樓 ($600,000) - 月供 $15,000" : "🔒 現金不足 $600k，無法買首期";
+                    let buyAction = player.cash >= 600000 ? () => { deductCash(600000); player.housingMode = "buy"; player.housingCost = 15000; closeModal(); } : null;
+                    
+                    showModal(title, "是時候規劃長遠居住問題了。", [
+                        {text: buyText, action: buyAction, disabled: player.cash < 600000 },
+                        {text: "🔑 租住私樓 (目前約 $14,000/月，隨通脹上升)", action: () => { player.housingMode = "rent"; player.housingCost = 14000; closeModal(); }},
+                        {text: "🛌 繼續與家人同住 (免租)", action: () => { player.housingMode = "stay"; player.housingCost = 0; closeModal(); }}
+                    ]);
+                }
+                break;
+                
+            case "保險公司":
+                if (player.insured) {
+                    showModal(title, "你已有全方位醫療保險，非常安心。", [{text: "離開", action: closeModal}]);
+                } else {
+                    showModal(title, "天有不測風雲，要購買醫療保險嗎？", [
+                        {text: "🛡️ 購買醫保 (每月扣除 $600)", action: () => { player.insured = true; updateHUD(); closeModal(); }},
+                        {text: "❌ 拒絕，我身體很健康", action: closeModal }
+                    ]);
+                }
+                break;
+                
+            case "婚姻登記":
+                if (!player.hasMarried) {
+                    let wedText = player.cash >= 150000 ? "💑 註冊結婚 (花費 $150,000 辦婚禮)" : "🔒 現金不足 $150,000，無法結婚";
+                    let wedAction = player.cash >= 150000 ? () => { deductCash(150000); player.hasMarried = true; player.marital = "married"; closeModal(); } : null;
+                    
+                    showModal(title, "遇到對的人了，要步入人生新階段嗎？<br>結婚後將可享有已婚人士免稅額！", [
+                        {text: wedText, action: wedAction, disabled: player.cash < 150000 },
+                        {text: "享受單身", action: closeModal }
+                    ]);
+                } else {
+                    showModal(title, "家庭幸福美滿，要考慮迎接新生命嗎？<br>子女可增加免稅額，但養育成本不低！", [
+                        {text: "👶 生 1 個小孩 (未來每月增加 $6,000 育兒費)", action: () => { player.kids += 1; player.kidExp += 6000; updateHUD(); closeModal(); }},
+                        {text: "維持現狀", action: closeModal }
+                    ]);
+                }
+                break;
+                
+            case "突發危機":
+                if (player.insured) {
+                    showModal(title, "🏥 你突然患上急病需要手術！<br>總醫療費用 $200,000。<br><br>✅ 幸好你有買保險！保險公司承擔了大部分，你只需支付 <strong>$20,000</strong> 自付額。", [{text: "支付 $20,000 並康復", action: () => { deductCash(20000); closeModal(); }}]);
+                } else {
+                    showModal(title, "🏥 你突然患上急病需要手術！<br>總醫療費用 $200,000。<br><br>💀 <strong>你沒有保險！</strong>必須全數硬食高昂醫療費！", [{text: "含淚支付 $200,000", action: () => { deductCash(200000); closeModal(); }}]);
+                }
+                break;
+                
+            case "稅務局":
+                let tax = calculateHKTax(player.salary, player.marital !== "single", player.kids) / 12;
+                if(tax > 0) {
+                    showModal(title, `收到稅單！政府提醒你要做個良好公民。<br>你目前的薪金稅階為每月約 ${formatMoney(tax)}。`, [{text: "準時交稅", action: closeModal}]);
+                } else {
+                    showModal(title, "由於你的免稅額足夠高，你目前無需繳交薪俸稅！", [{text: "感恩", action: closeModal}]);
+                }
+                break;
+                
+            case "兼職外快":
+                showModal(title, "犧牲週末休息時間接了個 Freelance 專案，辛苦賺得 $8,000！", [{text: "收錢！", action: () => { addCash(8000); closeModal(); }}]);
+                break;
+
+            case "投資銀行":
+                let monthlyInvestable = getMonthlyCashflow();
+                if (monthlyInvestable <= 0 || player.cash < 0) {
+                    showModal(title, "<strong>🚨 財務警告！</strong><br><br>你目前的每月現金流為負數，或存款正在透支！<br><br>理財第一定律：<strong>理債先於理財！</strong>在入不敷支的情況下，你無法進行任何投資。", [
+                        {text: "💀 帶著債務離開", action: closeModal, isDanger: true }
+                    ]);
+                } else {
+                    showModal(title, `你每月有閒錢 <strong>${formatMoney(monthlyInvestable)}</strong>。<br>請設定你每月的「定時定額」投資策略：`, [
+                        {text: "🏦 放入銀行活期 (預期年回報 1%)", action: () => { player.investRate = 0.01; player.investPercentage = 1.0; closeModal(); }},
+                        {text: "📜 購買穩健收息股 (預期年回報 4%)", action: () => { player.investRate = 0.04; player.investPercentage = 1.0; closeModal(); }},
+                        {text: "📈 買入標普500 ETF (預期年回報 8%)", action: () => { player.investRate = 0.08; player.investPercentage = 1.0; closeModal(); }},
+                        {text: "不投資，全部以現金持有", action: () => { player.investRate = 0; player.investPercentage = 0; closeModal(); }}
+                    ]);
+                }
+                break;
+                
+            default:
+                closeModal();
+        }
+    }
+
+    function showModal(title, bodyHTML, options) {
+        document.getElementById('modal-title').innerHTML = title;
+        document.getElementById('modal-body').innerHTML = bodyHTML;
+        
+        let optsDiv = document.getElementById('modal-options');
+        optsDiv.innerHTML = '';
+        options.forEach(opt => {
+            let btn = document.createElement('button');
+            btn.innerHTML = opt.text;
+            if (opt.text.includes("抽取初始職業")) btn.className = 'choice-btn gacha';
+            else if (opt.isDanger) btn.className = 'choice-btn danger';
+            else btn.className = 'choice-btn';
+            
+            if(opt.disabled) {
+                btn.disabled = true;
+                btn.style.opacity = "0.5";
+                btn.style.cursor = "not-allowed";
+            } else {
+                btn.onclick = opt.action;
+            }
+            optsDiv.appendChild(btn);
+        });
+        
+        document.getElementById('modal').style.display = 'flex';
+    }
+
+    function closeModal() {
+        document.getElementById('modal').style.display = 'none';
+        document.getElementById('btn-roll').disabled = false;
+        updateHUD();
+    }
+
+    function endGame() {
+        let totalWealth = player.cash + player.investPool;
+        let propertyValue = 0;
+        if (player.housingMode === "buy") {
+            propertyValue = 6000000 * Math.pow(1.02, 38); 
+            totalWealth += propertyValue;
+        }
+
+        let targetFund = (player.familyCost + player.transportCost + player.diningCost + player.entertainmentCost) * 12 * 20; 
+        if(player.housingMode === "rent") {
+            targetFund += player.housingCost * 12 * 20; 
+        }
+
+        let resultHTML = `
+            <h2>🏁 60歲退休日結算</h2>
+            <p>歷經 38 年社會洗禮，你總共累積了：</p>
+            <h1 style="color:var(--primary); font-size:2em; margin: 10px 0;">${formatMoney(totalWealth)}</h1>
+            <p style="text-align:left; font-size:0.9em; background:#f8f9fa; padding:10px; border-radius:5px;">
+                💵 現金結餘：${formatMoney(player.cash)}<br>
+                📈 投資本利和：${formatMoney(player.investPool)}<br>
+                ${player.housingMode === "buy" ? `🏡 供滿物業估值：${formatMoney(propertyValue)}` : ""}
+            </p>
+            <hr>
+            <p style="color:var(--danger)">🔥 目標退休金需求：<br><strong>${formatMoney(targetFund)}</strong></p>
+        `;
+
+        if (player.cash < 0) {
+            resultHTML += `<div style="background:#fdf0f0; border-left:5px solid var(--danger); padding:10px; text-align:left;">💀 <strong>破產收場：</strong>你無視了現金流管理，落入債務陷阱。</div>`;
+        } else if (totalWealth >= targetFund) {
+            resultHTML += `<div style="background:#f0fdf4; border-left:5px solid var(--success); padding:10px; text-align:left;">🌟 <strong>財富自由大贏家：</strong>你成功利用投資與資產跑贏通脹！</div>`;
+        } else {
+            resultHTML += `<div style="background:#fff8e1; border-left:5px solid var(--warning); padding:10px; text-align:left;">📉 <strong>老年貧窮危機：</strong>你避開了破產，但資產追不上通脹速度，退休生活將面臨拮据。</div>`;
+        }
+
+        showModal("🎉 遊戲結束", resultHTML, [{text: "🔄 重新投胎", action: () => location.reload()}]);
+        document.getElementById('modal-title').style.display = 'none';
+    }
+
+    // Ensure the resize event recalculates token position properly if they rotate their phone
+    window.addEventListener('resize', () => {
+        if(document.querySelectorAll('.space').length > 0) {
+            updateTokenPos();
+        }
+    });
+
+    window.onload = initBoard;
+
+</script>
+</body>
+</html>
